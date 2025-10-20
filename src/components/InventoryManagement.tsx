@@ -1,5 +1,3 @@
-
-import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,21 +6,68 @@ import { Progress } from "@/components/ui/progress";
 import { Truck, Package, AlertTriangle, Search, Plus, RefreshCw, Upload } from "lucide-react";
 import { useInventory, useLowStockItems, useExpiringItems, useUpdateStock } from "@/hooks/useInventory";
 import CsvUpload from "./CsvUpload";
+import { inventoryApi } from "@/services/api";
+import { distributionCenterApi } from "@/services/api";
+import AddInventoryForm from "./AddInventoryForm";
+import {useState } from "react";
+import axios from "axios";
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
+import {useEffect } from "react";
 const InventoryManagement = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [showCsvUpload, setShowCsvUpload] = useState(false);
   const [csvProducts, setCsvProducts] = useState<any[]>([]);
-  
-  const { data: inventoryData, isLoading, refetch } = useInventory();
-  const { data: lowStockData } = useLowStockItems();
-  const { data: expiringData } = useExpiringItems();
-  const updateStockMutation = useUpdateStock();
 
-  // Combine API data with CSV uploaded products
+  const { data: inventoryData, isLoading, refetch } = useInventory();
+  const updateStockMutation = useUpdateStock();
+const [moveState, setMoveState] = useState<{ [id: string]: boolean }>({});
+const [moveData, setMoveData] = useState<{ [id: string]: { to_location: string; quantity: number } }>({});
+const [distributionCenters, setDistributionCenters] = useState<{ center_id: string; name: string }[]>([]);
+
+const [customers, setCustomers] = useState([]);
+const [drivers, setDrivers] = useState([]);
+useEffect(() => {
+  axios.get(`${API_URL}/auth/users?role=user`).then(res => {
+    setCustomers(res.data);
+    console.log("Customers:", res.data);
+  });
+  axios.get(`${API_URL}/auth/users?role=driver`).then(res => {
+    setDrivers(res.data);
+    console.log("Drivers:", res.data);
+  });
+}, []);
+
+useEffect(() => {
+  distributionCenterApi.getAll().then(res => setDistributionCenters(res.data));
+}, []);
+  // Helper: Calculate status for each item
+  const getStatus = (item: any) => {
+    if (typeof item.currentStock !== "number" || typeof item.minimumStock !== "number") return "Unknown";
+    if (item.currentStock <= 20) return "Critical";
+    if (item.currentStock <= item.minimumStock) return "Low Stock";
+    return "In Stock";
+  };
+
+  // Helper: Calculate if expiring soon
+  const isExpiringSoon = (expiryDate: string) => {
+    if (!expiryDate || expiryDate === "N/A") return false;
+    const expiry = new Date(expiryDate);
+    const now = new Date();
+    const diffTime = expiry.getTime() - now.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return diffDays <= 30;
+  };
+
+  // Combine API data with CSV uploaded products (if needed)
   const allProducts = [...(inventoryData || []), ...csvProducts];
-  const displayData = allProducts;
-  
+
+  // Enrich products with status
+  const displayData = allProducts.map(item => ({
+    ...item,
+    status: item.status || getStatus(item),
+  }));
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case "In Stock": return "bg-emerald-100 text-emerald-700";
@@ -36,19 +81,10 @@ const InventoryManagement = () => {
     return Math.min((current / max) * 100, 100);
   };
 
-  const isExpiringSoon = (expiryDate: string) => {
-    if (expiryDate === "N/A") return false;
-    const expiry = new Date(expiryDate);
-    const now = new Date();
-    const diffTime = expiry.getTime() - now.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    return diffDays <= 30;
-  };
-
   const filteredInventory = displayData.filter(item =>
-    item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.category.toLowerCase().includes(searchTerm.toLowerCase())
+    item.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    item.id?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    item.category?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const criticalItems = displayData.filter(item => item.status === "Critical").length;
@@ -63,8 +99,16 @@ const InventoryManagement = () => {
     refetch();
   };
 
-  const handleCsvProductsUploaded = (products: any[]) => {
-    setCsvProducts(prevProducts => [...prevProducts, ...products]);
+  // CSV upload handler: sends file as multipart/form-data with field name 'file'
+  const handleCsvProductsUploaded = async (file: File) => {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      await inventoryApi.bulkUploadCsv(formData);
+      refetch();
+    } catch (error) {
+      console.error("CSV upload failed", error);
+    }
     setShowCsvUpload(false);
   };
 
@@ -79,7 +123,31 @@ const InventoryManagement = () => {
       </div>
     );
   }
+const handleMove = async (item: any) => {
+  try {
+    console.log({
+      product_id: item.id,
+      from_location: item.locationId,
+      to_location: moveData[item.id]?.to_location,
+      quantity: moveData[item.id]?.quantity || 1,
+      customer_id: moveData[item.id]?.customer_id,
+      driver_id: moveData[item.id]?.driver_id,
+    });
 
+await inventoryApi.moveProduct({
+  product_id: item.id,
+  from_location: item.locationId,
+  to_location: moveData[item.id]?.to_location,
+  quantity: moveData[item.id]?.quantity || 1,
+  customer_id: moveData[item.id]?.customer_id,
+  driver_id: moveData[item.id]?.driver_id,
+});
+    refetch();
+    setMoveState((prev) => ({ ...prev, [item.id]: false }));
+  } catch (error) {
+    alert("Move failed: " + (error as any)?.response?.data?.error || error);
+  }
+};
   return (
     <div className="space-y-6">
       {/* Inventory Overview */}
@@ -180,6 +248,9 @@ const InventoryManagement = () => {
               Refresh
             </Button>
           </div>
+          <div>
+            <AddInventoryForm onCreated={refetch} />
+          </div>
         </CardContent>
       </Card>
 
@@ -260,9 +331,91 @@ const InventoryManagement = () => {
                       <Button variant="outline" size="sm">
                         Restock
                       </Button>
-                      <Button variant="outline" size="sm">
-                        Move Location
-                      </Button>
+<Button
+  variant="outline"
+  size="sm"
+  onClick={() => setMoveState((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+
+>
+  Move Location
+</Button>
+{moveState[item.id] && (
+  <div className="flex flex-col gap-2 mt-2">
+<select
+  value={moveData[item.id]?.to_location || ""}
+  onChange={e =>
+    setMoveData(prev => ({
+      ...prev,
+      [item.id]: { ...prev[item.id], to_location: e.target.value }
+    }))
+  }
+  className="border px-2 py-1 rounded"
+>
+  <option value="">Select new location</option>
+  {distributionCenters.map(dc => (
+    <option key={dc.center_id} value={dc.center_id}>
+      {dc.name}
+    </option>
+  ))}
+</select>
+
+<select
+  value={moveData[item.id]?.customer_id || ""}
+  onChange={e =>
+    setMoveData(prev => ({
+      ...prev,
+      [item.id]: { ...prev[item.id], customer_id: e.target.value }
+    }))
+  }
+  className="border px-2 py-1 rounded"
+>
+  <option value="">Select Customer</option>
+  {customers.map(user => (
+    <option key={user.user_id} value={user.user_id}>
+      {user.username}
+    </option>
+  ))}
+</select>
+
+<select
+  value={moveData[item.id]?.driver_id || ""}
+  onChange={e =>
+    setMoveData(prev => ({
+      ...prev,
+      [item.id]: { ...prev[item.id], driver_id: e.target.value }
+    }))
+  }
+  className="border px-2 py-1 rounded"
+>
+  <option value="">Select Driver</option>
+  {drivers.map(driver => (
+    <option key={driver.user_id} value={driver.user_id}>
+      {driver.username}
+    </option>
+  ))}
+</select>
+    <input
+      type="number"
+      placeholder="Quantity"
+      value={moveData[item.id]?.quantity || ""}
+      onChange={e =>
+        setMoveData(prev => ({
+          ...prev,
+          [item.id]: { ...prev[item.id], quantity: Number(e.target.value) }
+        }))
+      }
+      className="border px-2 py-1 rounded"
+    />
+    <Button
+      size="sm"
+      onClick={() => handleMove(item)}
+        disabled={!item.locationId}
+
+    >
+      Confirm Move
+    </Button>
+  </div>
+)}
                     </div>
 
                     {/* Quick Restock */}

@@ -8,7 +8,7 @@ import { toast } from '@/hooks/use-toast';
 import Papa from 'papaparse';
 
 interface CsvUploadProps {
-  onProductsUploaded: (products: any[]) => void;
+  onProductsUploaded: (file: File) => void;
 }
 
 const CsvUpload = ({ onProductsUploaded }: CsvUploadProps) => {
@@ -32,70 +32,77 @@ const CsvUpload = ({ onProductsUploaded }: CsvUploadProps) => {
     setIsUploading(true);
     setUploadStatus('idle');
 
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        try {
-          const products = results.data.map((row: any, index: number) => {
-            // Validate required fields
-            if (!row.productName || !row.categoryName || !row.productId) {
-              throw new Error(`Missing required fields in row ${index + 1}`);
-            }
+    // Papa.parse(file, {
+    //   header: true,
+    //   skipEmptyLines: true,
+    //   complete: (results) => {
+    //     try {
+    //       const products = results.data.map((row: any, index: number) => {
+    //         // Validate required fields
+    //         if (!row.productName || !row.categoryName || !row.productId) {
+    //           throw new Error(`Missing required fields in row ${index + 1}`);
+    //         }
 
-            return {
-              id: row.productId || `CSV-${Date.now()}-${index}`,
-              name: row.productName,
-              category: row.categoryName,
-              currentStock: parseInt(row.holdingCapacity) || 0,
-              minimumStock: Math.floor((parseInt(row.holdingCapacity) || 0) * 0.2), // 20% of holding capacity
-              maxStock: parseInt(row.holdingCapacity) || 1000,
-              location: row.location || 'Unknown Location',
-              locationId: row.locationId || 'LOC-001',
-              expiryDate: row.expiryDate || 'N/A',
-              barcode: row.product_barcode || `BAR-${Date.now()}-${index}`,
-              registrationDate: row.registrationDate || new Date().toISOString().split('T')[0],
-              packageRegistrationDate: row.packageRegistrationDate || new Date().toISOString().split('T')[0],
-              status: (parseInt(row.holdingCapacity) || 0) > 100 ? 'In Stock' : 
-                     (parseInt(row.holdingCapacity) || 0) > 20 ? 'Low Stock' : 'Critical',
-              lastRestocked: row.packageRegistrationDate || new Date().toISOString().split('T')[0]
-            };
-          });
+    //         return {
+    //           id: row.productId || `CSV-${Date.now()}-${index}`,
+    //           name: row.productName,
+    //           category: row.categoryName,
+    //           currentStock: parseInt(row.holdingCapacity) || 0,
+    //           minimumStock: Math.floor((parseInt(row.holdingCapacity) || 0) * 0.2), // 20% of holding capacity
+    //           maxStock: parseInt(row.holdingCapacity) || 1000,
+    //           location: row.location || 'Unknown Location',
+    //           locationId: row.locationId || 'LOC-001',
+    //           expiryDate: row.expiryDate || 'N/A',
+    //           barcode: row.product_barcode || `BAR-${Date.now()}-${index}`,
+    //           registrationDate: row.registrationDate || new Date().toISOString().split('T')[0],
+    //           packageRegistrationDate: row.packageRegistrationDate || new Date().toISOString().split('T')[0],
+    //           status: (parseInt(row.holdingCapacity) || 0) > 100 ? 'In Stock' : 
+    //                  (parseInt(row.holdingCapacity) || 0) > 20 ? 'Low Stock' : 'Critical',
+    //           lastRestocked: row.packageRegistrationDate || new Date().toISOString().split('T')[0]
+    //         };
+    //       });
 
-          onProductsUploaded(products);
-          setUploadStatus('success');
+    //       onProductsUploaded(products);
+    //       setUploadStatus('success');
           
-          toast({
-            title: "Success",
-            description: `${products.length} products uploaded successfully`,
-          });
+    //       toast({
+    //         title: "Success",
+    //         description: `${products.length} products uploaded successfully`,
+    //       });
 
-          // Reset file input
-          if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-          }
-        } catch (error: any) {
-          setUploadStatus('error');
-          toast({
-            title: "Upload Error",
-            description: error.message || "Failed to process CSV file",
-            variant: "destructive",
-          });
-        } finally {
-          setIsUploading(false);
-        }
-      },
-      error: (error) => {
-        setUploadStatus('error');
-        setIsUploading(false);
-        toast({
-          title: "Parse Error",
-          description: "Failed to parse CSV file",
-          variant: "destructive",
-        });
-      }
-    });
-  };
+    //       // Reset file input
+    //       if (fileInputRef.current) {
+    //         fileInputRef.current.value = '';
+    //       }
+    //     } catch (error: any) {
+    //       setUploadStatus('error');
+    //       toast({
+    //         title: "Upload Error",
+    //         description: error.message || "Failed to process CSV file",
+    //         variant: "destructive",
+    //       });
+    //     } finally {
+    //       setIsUploading(false);
+    //     }
+    //   },
+    //   error: (error) => {
+    //     setUploadStatus('error');
+    //     setIsUploading(false);
+    //     toast({
+    //       title: "Parse Error",
+    //       description: "Failed to parse CSV file",
+    //       variant: "destructive",
+    //     });
+    //   }
+    // });
+    onProductsUploaded(file);
+  setIsUploading(false);
+  setUploadStatus('success');
+  if (fileInputRef.current) {
+    fileInputRef.current.value = '';
+  }
+  }
+  ;
 
   const downloadTemplate = () => {
     const template = `categoryName,productId,productName,holdingCapacity,packageRegistrationDate,product_barcode,registrationDate,location,locationId,expiryDate

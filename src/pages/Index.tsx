@@ -12,10 +12,21 @@ import AnalyticsDashboard from "@/components/AnalyticsDashboard";
 import CustomerFeedback from "@/components/CustomerFeedback";
 import InventoryManagement from "@/components/InventoryManagement";
 import Header from "@/components/Header";
+import DriverDashboard from "@/pages/DriverDashboard";
+import CustomerDashboard from "@/pages/CustomerDashboard";
 
 const Index = () => {
   const [activeTab, setActiveTab] = useState("dashboard");
+const userRole = localStorage.getItem("userRole");
+  const userId = localStorage.getItem("userId");
 
+  // Role-based dashboard routing
+  if (userRole === "driver") {
+    return <DriverDashboard driverId={userId} />;
+  }
+  if (userRole === "user") {
+  return <CustomerDashboard customerId={userId} />;
+  }
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
       <Header />
